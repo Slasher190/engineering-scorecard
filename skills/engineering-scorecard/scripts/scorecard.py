@@ -43,7 +43,7 @@ IAC = r"(^|/)(infra|infrastructure|terraform|pulumi|helm|charts|k8s|kubernetes|a
 TEST = r"(\.spec\.|\.test\.|_test\.(go|py|rb)$|(^|/)tests?/|(^|/)e2e/|__tests__|(^|/)test_[^/]*\.py$|/testing/|(^|/)spec/)"
 HYGIENE = (r"^(\[[A-Z][A-Z0-9]+-\d+\]|[A-Z][A-Z0-9]+-\d+[: ]|"
            r"(feat|fix|chore|refactor|test|tests|docs|ci|perf|style|build|revert)(\([^)]*\))?!?:)")
-BOTS = r"(\[bot\]$|^dependabot|^renovate|^github-actions|^snyk-bot|^greenkeeper)"
+BOTS = r"(\[bot\]$|[-_]bot$|^dependabot|^renovate|^github-actions|^snyk-bot|^greenkeeper)"
 CODE_EXT = (r"\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|rb|php|cs|scala|c|cc|cpp|h|hpp|m|mm|sql|prisma|"
             r"graphql|gql|proto|tf|hcl|sh|vue|svelte|dart|ex|exs|erl|clj|lua|r|jl)$")
 CONFIG_EXT = r"\.(ya?ml|json|conf|service|path|toml|ini)$|(^|/)(Dockerfile[^/]*|Jenkinsfile|Procfile|Caddyfile)$"
@@ -96,7 +96,9 @@ class Cfg:
                 die(f"each repo needs a label and a path or github: {r}")
             if "path" in r:
                 r["path"] = str((self.path.parent / os.path.expanduser(r["path"])).resolve())
-        self.labels = [r["label"] for r in self.repos]
+        # Several entries may share a label: a repo split into submodules lists each one with a "mount"
+        # (its folder in the original repo), so old and new history land in the same place.
+        self.labels = list(dict.fromkeys(r["label"] for r in self.repos))
         self.all_branches = c.get("all_branches", True)
         self.min_commits = c.get("min_commits", 10)
         self.alias = {k.lower(): v for k, v in (c.get("aliases") or {}).items()}
@@ -280,13 +282,14 @@ def cmd_collect(cfg, args):
             print(f"collecting {label}", file=sys.stderr)
             src = github_history(cfg, repo, out) if "github" in repo else git_history(cfg, repo)
             subtrees = sorted((repo.get("subtrees") or {}).items(), key=lambda kv: -len(kv[0]))
+            mount = repo.get("mount", "")
             for name, email, date, subj, files in src:
                 if cfg.exclude.search(name) or cfg.exclude.search(email):
                     continue
                 dev = cfg.who(name, email)
                 kept = []
                 for added, path in files:
-                    home, rel = label, path
+                    home, rel = label, mount + path
                     for prefix, target in subtrees:
                         if path.startswith(prefix):
                             home, rel = target, path[len(prefix):]
@@ -481,6 +484,28 @@ def local_files(base):
     return [f for f in base.rglob("*") if f.is_file()]
 
 
+def ref_lines(repo, ref, folder):
+    """{path: line count} for the files under folder at a git ref, read from git objects, not the checkout."""
+    names = run(["git", "-C", repo["path"], "ls-tree", "-r", "--name-only", ref, "--", folder]).splitlines()
+    if not names:
+        return {}
+    data = subprocess.run(["git", "-C", repo["path"], "cat-file", "--batch"], capture_output=True, check=True,
+                          input="".join(f"{ref}:{n}\n" for n in names).encode()).stdout
+    lines, i = {}, 0
+    for n in names:
+        end = data.index(b"\n", i)
+        head = data[i:end].split()
+        if head[-1] == b"missing":
+            i = end + 1
+            continue
+        size = int(head[2])
+        body = data[end + 1:end + 1 + size]
+        i = end + 2 + size
+        if head[1] == b"blob":
+            lines[n] = body.count(b"\n") + (1 if body and not body.endswith(b"\n") else 0)
+    return lines
+
+
 def gh_tree(cfg, repo, out):
     f = gh_cache(out, repo) / "tree.json"
     if not f.exists():
@@ -529,6 +554,16 @@ def cmd_features(cfg, args):
                 for b in hits:
                     n = gh_lines(cfg, repo, out, b["path"]) if fetch else round(b.get("size", 0) / 38)
                     if cfg.test.search(b["path"]): tests += n
+                    else: code += n
+            elif p.get("ref") or repo.get("ref"):
+                ref = p.get("ref") or repo["ref"]
+                found = ref_lines(repo, ref, folder)
+                if not found:
+                    print(f"  warning: {p['repo']}:{folder} does not exist at {ref}", file=sys.stderr)
+                for rel, n in found.items():
+                    if not ok(rel):
+                        continue
+                    if cfg.test.search(rel): tests += n
                     else: code += n
             else:
                 base = Path(repo["path"]) / folder

@@ -9,14 +9,21 @@ Only `repos` is required. Paths are relative to the config file unless absolute.
   "as_of": "2026-11-14",             // date shown in the report (default: today)
   "repos": [
     // A local clone. label is how the repo is named everywhere else.
-    {"label": "api", "path": "../acme-api"},
+    // ref (optional): measure feature sizes at this git ref instead of the checkout,
+    // so a clone sitting on an old branch still gives current sizes.
+    {"label": "api", "path": "../acme-api", "ref": "origin/develop"},
     {"label": "web", "path": "../acme-web"},
     // A parent repo that also carries api/ and web/ history (submodules, or a split monorepo).
     // Changes under these prefixes are credited to the child repo, once.
     {"label": "platform", "path": "../acme-platform", "subtrees": {"api/": "api", "web/": "web"}},
     // A GitHub repo read through the API (gh CLI), never cloned. branch is optional:
     // without it, every branch is read (or only the default branch if all_branches is false).
-    {"label": "auth", "github": "acme/auth-service", "branch": "main"}
+    {"label": "auth", "github": "acme/auth-service", "branch": "main"},
+    // A repo that was split into submodule repos: list the original first, then each
+    // submodule under the same label with mount = its folder in the original. Old and new
+    // history land on the same paths, and a change in both counts once.
+    {"label": "shop", "path": "../acme-shop"},
+    {"label": "shop", "path": "../acme-shop/apps/cart", "mount": "apps/cart/"}
   ],
   "all_branches": true,              // git log --all; false = current branch only
   "min_commits": 10,                 // developers below this are left out of the ranking
@@ -61,6 +68,11 @@ Only `repos` is required. Paths are relative to the config file unless absolute.
       "depth": 4, "risk": 5, "integration": 5,
       "count_config_files": true,                        // count YAML/JSON/Dockerfiles toward size
       "paths": [{"repo": "platform", "path": "infra"}, {"repo": "api", "path": ".github"}]
+    },
+    {
+      "name": "Claims", "area": "Core", "what": "Claim intake and ops desk", "depth": 3, "risk": 3, "integration": 3,
+      // a path's own ref wins over the repo's: use it for work still on a feature branch
+      "paths": [{"repo": "api", "path": "src/claims", "ref": "origin/feat/claims"}]
     }
   ],
   "max_api_files": 400,              // GitHub features with more files get sizes estimated from bytes
