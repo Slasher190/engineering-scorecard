@@ -43,6 +43,8 @@ IAC = r"(^|/)(infra|infrastructure|terraform|pulumi|helm|charts|k8s|kubernetes|a
 TEST = r"(\.spec\.|\.test\.|_test\.(go|py|rb)$|(^|/)tests?/|(^|/)e2e/|__tests__|(^|/)test_[^/]*\.py$|/testing/|(^|/)spec/)"
 HYGIENE = (r"^(\[[A-Z][A-Z0-9]+-\d+\]|[A-Z][A-Z0-9]+-\d+[: ]|"
            r"(feat|fix|chore|refactor|test|tests|docs|ci|perf|style|build|revert)(\([^)]*\))?!?:)")
+# A revert puts old code back: its "added" lines are not new work, so revert commits are skipped.
+REVERT = re.compile(r"(?i)^\s*(\[[^\]]+\]\s*)?revert\b")
 BOTS = r"(\[bot\]$|[-_]bot$|^dependabot|^renovate|^github-actions|^snyk-bot|^greenkeeper)"
 CODE_EXT = (r"\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|rb|php|cs|scala|c|cc|cpp|h|hpp|m|mm|sql|prisma|"
             r"graphql|gql|proto|tf|hcl|sh|vue|svelte|dart|ex|exs|erl|clj|lua|r|jl)$")
@@ -96,6 +98,8 @@ class Cfg:
                 die(f"each repo needs a label and a path or github: {r}")
             if "path" in r:
                 r["path"] = str((self.path.parent / os.path.expanduser(r["path"])).resolve())
+                if r.get("branch") and not r.get("ref"):
+                    r["ref"] = r["branch"]           # feature sizes come from the same branch
         # Several entries may share a label: a repo split into submodules lists each one with a "mount"
         # (its folder in the original repo), so old and new history land in the same place.
         self.labels = list(dict.fromkeys(r["label"] for r in self.repos))
@@ -126,6 +130,18 @@ class Cfg:
             if k and k in self.alias:
                 return self.alias[k]
         return name
+
+    def repo_for(self, label, folder):
+        """(repo entry, folder inside it, mount) for a feature path; a submodule's mount wins over its parent."""
+        best = None
+        for r in self.repos:
+            m = r.get("mount", "")
+            if r["label"] == label and (folder + "/").startswith(m) and (best is None or len(m) > len(best.get("mount", ""))):
+                best = r
+        if best is None:
+            die(f"unknown repo label {label!r}")
+        m = best.get("mount", "")
+        return best, folder[len(m):].strip("/"), m
 
     def repo(self, label):
         for r in self.repos:
@@ -217,7 +233,9 @@ def unrename(path):
 def git_history(cfg, repo):
     args = ["git", "-C", repo["path"], "log", "--no-merges", "--numstat", "--date=short",
             "--format=@@%aN%x09%aE%x09%ad%x09%s"]
-    if cfg.all_branches:
+    if repo.get("branch"):
+        args.insert(4, repo["branch"])           # one branch, e.g. origin/develop
+    elif cfg.all_branches:
         args.insert(4, "--all")
     for block in run(args).split("@@")[1:]:
         head, *rows = block.strip("\n").split("\n")
@@ -284,7 +302,7 @@ def cmd_collect(cfg, args):
             subtrees = sorted((repo.get("subtrees") or {}).items(), key=lambda kv: -len(kv[0]))
             mount = repo.get("mount", "")
             for name, email, date, subj, files in src:
-                if cfg.exclude.search(name) or cfg.exclude.search(email):
+                if cfg.exclude.search(name) or cfg.exclude.search(email) or REVERT.search(subj):
                     continue
                 dev = cfg.who(name, email)
                 kept = []
@@ -541,8 +559,8 @@ def cmd_features(cfg, args):
         estimated = False
         by = defaultdict(int)
         for p in f["paths"]:
-            repo = cfg.repo(p["repo"])
             folder = p["path"].strip("/")
+            repo, inner, mount = cfg.repo_for(p["repo"], folder)
             vend = [vr for vl, vr in cfg.vendored if vl == p["repo"]]
             ok = lambda rel: not junk.search(rel) and not any(v.search(rel) for v in vend) and (
                 (code_rx.search(rel) and not cfg.skip.search(rel)) or (infra and conf_rx.search(rel)))
@@ -557,21 +575,22 @@ def cmd_features(cfg, args):
                     else: code += n
             elif p.get("ref") or repo.get("ref"):
                 ref = p.get("ref") or repo["ref"]
-                found = ref_lines(repo, ref, folder)
+                found = ref_lines(repo, ref, inner or ".")
                 if not found:
                     print(f"  warning: {p['repo']}:{folder} does not exist at {ref}", file=sys.stderr)
                 for rel, n in found.items():
+                    rel = mount + rel
                     if not ok(rel):
                         continue
                     if cfg.test.search(rel): tests += n
                     else: code += n
             else:
-                base = Path(repo["path"]) / folder
+                base = Path(repo["path"]) / inner
                 if not base.exists():
                     print(f"  warning: {p['repo']}:{folder} does not exist", file=sys.stderr)
                     continue
                 for fp in local_files(base):
-                    rel = str(fp.relative_to(repo["path"]))
+                    rel = mount + str(fp.relative_to(repo["path"]))
                     if not ok(rel):
                         continue
                     try:

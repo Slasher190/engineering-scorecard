@@ -34,6 +34,7 @@ Look for shared history before you write the config, because counting the same c
 
 - A parent repo with git submodules, or a monorepo that was later split, often carries the children's history under `child/` paths. List those as `subtrees` on the parent (`{"server/": "server"}`). The script then credits each change once, to the child repo.
 - If you want a split repo to stay one repo in the report, do the reverse: list the original, then each submodule under the same label with `"mount": "<folder>/"`. History from after the split then lands on the same paths as the old history.
+- To count only merged work, set `"branch": "origin/develop"` (or the team's integration branch) on each repo. History and feature sizes then both come from that branch.
 - Feature sizes come from the files on disk. If a clone is behind its main branch, or has local changes, set `"ref": "origin/<branch>"` on the repo (or on one feature path) to measure that ref instead, without touching the checkout.
 - A package copied (vendored) from one repo into another goes in `vendored`. So does a repo or folder that was seeded by copying another team's code. Check big first commits ("from X", "copy of", "port") and compare a few files with the original. If most lines match, list the copied folder in `vendored`, so the copier isn't credited with the original author's work.
 

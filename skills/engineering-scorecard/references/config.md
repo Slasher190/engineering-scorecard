@@ -11,7 +11,9 @@ Only `repos` is required. Paths are relative to the config file unless absolute.
     // A local clone. label is how the repo is named everywhere else.
     // ref (optional): measure feature sizes at this git ref instead of the checkout,
     // so a clone sitting on an old branch still gives current sizes.
-    {"label": "api", "path": "../acme-api", "ref": "origin/develop"},
+    // branch (optional): read history from this one branch instead of all branches,
+    // so only merged work counts. Feature sizes use the same branch unless ref is set.
+    {"label": "api", "path": "../acme-api", "branch": "origin/develop"},
     {"label": "web", "path": "../acme-web"},
     // A parent repo that also carries api/ and web/ history (submodules, or a split monorepo).
     // Changes under these prefixes are credited to the child repo, once.
