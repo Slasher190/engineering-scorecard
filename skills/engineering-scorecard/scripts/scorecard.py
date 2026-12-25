@@ -394,6 +394,8 @@ def module_table(cfg, changes):
     rows = []
     for (repo, mod), by in mods.items():
         tot = sum(by.values())
+        if not tot:  # only deletions or empty files here: nothing written to credit
+            continue
         top = sorted(by.items(), key=lambda kv: -kv[1])[:3]
         rows.append({"repo": repo, "module": mod, "tier": cfg.tier(repo, mod), "lines": tot,
                      "top_authors": [{"dev": d, "share_pct": round(100 * n / tot)} for d, n in top]})

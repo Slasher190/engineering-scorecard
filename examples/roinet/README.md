@@ -13,7 +13,7 @@ Developer names are replaced by their rank (Developer 1 is ranked first). Scores
 - **[Live demo](https://slasher190.github.io/engineering-scorecard/examples/roinet/report.html)**: the full report, hosted on GitHub Pages.
 - [`report.html`](report.html): the same report as a file. Download it and open it in any browser.
 - [`screenshots/overview.png`](screenshots/overview.png): podium, overall scores split by parameter, and code per repo.
-- [`screenshots/features.png`](screenshots/features.png): the 44 rated features, scored out of 100.
+- [`screenshots/features.png`](screenshots/features.png): the 43 rated features, scored out of 100.
 
 ![Overview](screenshots/overview.png)
 
