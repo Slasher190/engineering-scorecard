@@ -45,6 +45,10 @@ HYGIENE = (r"^(\[[A-Z][A-Z0-9]+-\d+\]|[A-Z][A-Z0-9]+-\d+[: ]|"
            r"(feat|fix|chore|refactor|test|tests|docs|ci|perf|style|build|revert)(\([^)]*\))?!?:)")
 # A revert puts old code back: its "added" lines are not new work, so revert commits are skipped.
 REVERT = re.compile(r"(?i)^\s*(\[[^\]]+\]\s*)?revert\b")
+# Release squashes (a develop -> main PR squashed into one commit, then merged back) repeat code
+# already counted in the feature commits, and credit whoever ran the release.
+RELEASE = re.compile(r"(?i)^\s*(\[[^\]]+\]\s*)?(v ?\d+\.\d+\.\d+\b|promote (dev|develop) to (main|master)\b)"
+                     r"|\((dev|develop) *(→|->) *(main|master)\)")
 BOTS = r"(\[bot\]$|[-_]bot$|^dependabot|^renovate|^github-actions|^snyk-bot|^greenkeeper)"
 CODE_EXT = (r"\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|rb|php|cs|scala|c|cc|cpp|h|hpp|m|mm|sql|prisma|"
             r"graphql|gql|proto|tf|hcl|sh|vue|svelte|dart|ex|exs|erl|clj|lua|r|jl)$")
@@ -302,7 +306,7 @@ def cmd_collect(cfg, args):
             subtrees = sorted((repo.get("subtrees") or {}).items(), key=lambda kv: -len(kv[0]))
             mount = repo.get("mount", "")
             for name, email, date, subj, files in src:
-                if cfg.exclude.search(name) or cfg.exclude.search(email) or REVERT.search(subj):
+                if cfg.exclude.search(name) or cfg.exclude.search(email) or REVERT.search(subj) or RELEASE.search(subj):
                     continue
                 dev = cfg.who(name, email)
                 kept = []
